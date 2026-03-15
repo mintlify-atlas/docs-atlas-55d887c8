@@ -1,0 +1,98 @@
+---
+title: "Trash detection & segmentation"
+description: "YOLOv8-based trash segmentation and classification for public-space cleanliness monitoring."
+---
+
+The trash-detection module uses a fine-tuned YOLOv8m model (`yolov8m_entrenamiento8`) to detect and classify waste in images and video streams. MongoDB (not MySQL) is used for storage, making this the only module that does not connect to the shared `servicio` MySQL database.
+
+## How it works
+
+The model was trained to detect multiple categories of waste objects. Given an image or a video frame it returns:
+
+- Bounding boxes around each detected piece of waste.
+- A class label (`etiqueta`) for each detection.
+- A confidence score for each detection.
+
+### Single-image prediction
+
+```python
+from ultralytics import YOLO
+
+model = YOLO('runs/detect/yolov8m_entrenamiento8/weights/best.pt')
+results = model(
+    'Service Project/images/prediction/predictionImage.jpg',
+    conf=0.25
+)
+```
+
+The confidence threshold is set to **0.25** for still images, lower than the person-detection modules, because waste objects tend to be smaller and partially occluded.
+
+### Video stream processing
+
+```python
+import cv2
+from ultralytics import YOLO
+
+model = YOLO('runs/detect/yolov8m_entrenamiento8/weights/best.pt')
+cap   = cv2.VideoCapture(
+    'Service Project/images/video/Trash_Segmentation.mp4'
+)
+
+while cap.isOpened():
+    ret, frame = cap.read()
+    if not ret:
+        break
+    results   = model.track(frame, persist=True)  # persistent IDs across frames
+    annotated = results[0].plot()                 # annotated frame with boxes
+    cv2.imshow('Detección de basura', annotated)
+    if cv2.waitKey(1) == ord('q'):
+        break
+
+cap.release()
+cv2.destroyAllWindows()
+```
+
+`model.track(frame, persist=True)` keeps track IDs stable across frames so that the same piece of waste is not counted multiple times as it shifts slightly between frames.
+
+## Analytics computed
+
+The `basura-deteccion-service` aggregates detection records stored in MongoDB. The following analytics are exposed via the API:
+
+| Metric | Description |
+|--------|-------------|
+| Totals by label (`etiqueta`) | Count of each waste class across all records |
+| Proportions by label | Percentage share of each class in the total |
+| Counts by date | Number of detections per calendar day |
+| Counts by weekday | Aggregated counts grouped by day of week (Mon–Sun) |
+| Weekday vs weekend | Comparison of average detection counts on weekdays vs weekends |
+| Waste type per day | Breakdown of each waste class per day |
+
+## Storage — MongoDB
+
+<Note>
+Unlike every other module, trash detection uses **MongoDB Atlas** for persistence. The connection URI and database name are configured in `application.properties`:
+
+```properties
+spring.data.mongodb.uri=mongodb+srv://<user>:<password>@<cluster>.mongodb.net/MongoDB?retryWrites=true&w=majority
+spring.data.mongodb.database=MongoDB
+```
+</Note>
+
+Documents are stored in the `MongoDB` database. Each document typically contains the detection timestamp, label, confidence, and bounding-box coordinates.
+
+## API endpoints
+
+<CardGroup cols={2}>
+  <Card title="Get all detections" icon="magnifying-glass" href="/api/basura-deteccion">
+    Retrieve raw detection records from MongoDB.
+  </Card>
+  <Card title="Analytics by label" icon="chart-bar" href="/api/basura-deteccion">
+    Totals and proportions grouped by waste category.
+  </Card>
+  <Card title="Counts by date" icon="calendar" href="/api/basura-deteccion">
+    Daily detection counts for trend analysis.
+  </Card>
+  <Card title="Weekday analysis" icon="chart-line" href="/api/basura-deteccion">
+    Weekday vs weekend and per-day-of-week breakdowns.
+  </Card>
+</CardGroup>

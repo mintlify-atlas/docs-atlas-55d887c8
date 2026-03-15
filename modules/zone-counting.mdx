@@ -1,0 +1,181 @@
+---
+title: "Zone counting & congestion alerts"
+description: "Grid-based person counting per zone with automatic congestion alert generation and historical time-range queries."
+---
+
+The zone-counting module divides the camera frame into a **2×2 grid of cells** (zones). Each frame, YOLOv8m counts how many persons occupy each cell. When the count in any cell reaches or exceeds the congestion threshold, an alert record is written to the database.
+
+Two microservices consume this data:
+
+- **`conteo-zona-service`** (port **8083**) — stores and serves zone count records.
+- **`alerta-congestion-service`** (port **8082**) — stores and serves congestion alert records.
+
+## Zone definition
+
+Zones are defined by dividing the frame into equal-sized cells at runtime. No manual polygon drawing is required:
+
+```python
+grid_rows, grid_cols = 2, 2
+cell_height = height // grid_rows   # e.g. 540 px for a 1080p source
+cell_width  = width  // grid_cols   # e.g. 960 px
+
+for i in range(grid_rows):
+    for j in range(grid_cols):
+        x1, y1 = j * cell_width,  i * cell_height
+        x2, y2 = x1 + cell_width, y1 + cell_height
+        color = (0, 0, 255) if cantidad >= umbral_concurrido else (0, 255, 0)
+        cv2.rectangle(frame, (x1, y1), (x2, y2), color, 2)
+```
+
+Zone identity is expressed as `(fila, columna)` — a zero-indexed row/column pair.
+
+## Person-to-zone assignment
+
+The **bottom-centre point** of each bounding box is used to assign a person to a zone, reducing errors caused by tall bounding boxes that span two rows:
+
+```python
+cx = (x1 + x2) // 2
+cy = y2             # bottom edge — more accurate for floor-level position
+
+fila, col = cy // cell_height, cx // cell_width
+```
+
+## Congestion threshold
+
+The threshold is set to **5 persons per cell**:
+
+```python
+umbral_concurrido = 5
+```
+
+When `grid_counts[fila, col] >= umbral_concurrido`, the cell border turns red and the event is added to `buffer_alertas`.
+
+## Batch DB writes
+
+To avoid per-frame database writes, all inserts are batched and flushed every **5 seconds**:
+
+```python
+intervalo_batch   = 5   # flush to DB every 5 s
+intervalo_conteo  = 3   # sample zone counts every 3 s
+intervalo_zona    = 5   # log per-person zone time every 5 s
+
+if tiempo_actual - ultima_insercion_batch >= intervalo_batch:
+    if buffer_zona:
+        cursor.executemany(
+            "INSERT INTO tiempo_en_zona "
+            "(persona_id, fila, columna, tiempo_segundos, timestamp) "
+            "VALUES (%s, %s, %s, %s, NOW())",
+            buffer_zona
+        )
+    if buffer_conteo:
+        cursor.executemany(
+            "INSERT INTO conteo_zona "
+            "(fila, columna, cantidad, timestamp) "
+            "VALUES (%s, %s, %s, NOW())",
+            buffer_conteo
+        )
+    if buffer_alertas:
+        cursor.executemany(
+            "INSERT INTO alertas_congestion "
+            "(fila, columna, cantidad, fecha_creacion) "
+            "VALUES (%s, %s, %s, NOW())",
+            buffer_alertas
+        )
+    db.commit()
+```
+
+## Data stored
+
+<Tabs>
+  <Tab title="conteo_zona">
+    One row per (zone, sample interval) pair.
+
+    | Column | Type | Description |
+    |--------|------|-------------|
+    | `fila` | INT | Grid row (0–1) |
+    | `columna` | INT | Grid column (0–1) |
+    | `cantidad` | INT | Person count in zone |
+    | `timestamp` | DATETIME | Sample time |
+  </Tab>
+
+  <Tab title="alertas_congestion">
+    One row per congestion event (count ≥ threshold).
+
+    | Column | Type | Description |
+    |--------|------|-------------|
+    | `fila` | INT | Grid row |
+    | `columna` | INT | Grid column |
+    | `cantidad` | INT | Person count that triggered alert |
+    | `fecha_creacion` | DATETIME | Alert creation time |
+  </Tab>
+
+  <Tab title="tiempo_en_zona">
+    Tracks cumulative time each person spends in each cell.
+
+    | Column | Type | Description |
+    |--------|------|-------------|
+    | `persona_id` | INT | ByteTrack ID |
+    | `fila` | INT | Grid row |
+    | `columna` | INT | Grid column |
+    | `tiempo_segundos` | FLOAT | Accumulated seconds in zone |
+    | `timestamp` | DATETIME | Log time |
+  </Tab>
+</Tabs>
+
+## Time-range query capability
+
+Both `conteo-zona-service` and `alerta-congestion-service` support time-range queries on their REST APIs, enabling historical analysis such as:
+
+- Peak congestion hours across a day.
+- Zones that consistently exceed the threshold.
+- Comparison of weekday vs weekend congestion.
+
+Query by passing `desde` and `hasta` timestamp parameters to the relevant endpoints.
+
+## Full processing loop
+
+```python
+while cap.isOpened():
+    ret, frame = cap.read()
+    if not ret:
+        break
+
+    tiempo_actual  = time.time()
+    delta_time     = tiempo_actual - tiempo_anterior_frame
+    tiempo_anterior_frame = tiempo_actual
+
+    grid_counts = np.zeros((grid_rows, grid_cols), dtype=int)
+    results = model.track(
+        frame, persist=True, conf=0.4,
+        classes=[0], tracker="bytetrack.yaml", verbose=False
+    )
+
+    if results and results[0].boxes.id is not None:
+        ids   = results[0].boxes.id.int().tolist()
+        boxes = results[0].boxes.xyxy.cpu().numpy()
+
+        for box, id_persona in zip(boxes, ids):
+            x1, y1, x2, y2 = map(int, box)
+            cx = (x1 + x2) // 2
+            cy = y2
+            fila, col = cy // cell_height, cx // cell_width
+
+            if fila >= grid_rows or col >= grid_cols:
+                continue
+
+            grid_counts[fila, col] += 1
+
+            # Accumulate time-in-zone using precise delta_time
+            tiempo_celda[id_persona][(fila, col)] += delta_time
+
+    # Sample counts and raise alerts
+    if tiempo_actual - ultima_insercion_conteo >= intervalo_conteo:
+        for i in range(grid_rows):
+            for j in range(grid_cols):
+                cantidad = int(grid_counts[i, j])
+                if cantidad > 0:
+                    buffer_conteo.append((i, j, cantidad))
+                    if cantidad >= umbral_concurrido:
+                        buffer_alertas.append((i, j, cantidad))
+        ultima_insercion_conteo = tiempo_actual
+```

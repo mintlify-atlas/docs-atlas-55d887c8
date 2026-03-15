@@ -1,0 +1,188 @@
+---
+title: "Agresiones service"
+description: "Create and query aggression detection events recorded by the YOLO/DeepSORT pipeline."
+---
+
+**Base URL:** `http://localhost:8085`
+
+The agresiones service stores every aggression event detected by the computer-vision pipeline. Records are persisted to the `agresiones_detectadas` MySQL table.
+
+---
+
+## The Agresion object
+
+<ResponseField name="id" type="Long">
+  Auto-generated primary key.
+</ResponseField>
+
+<ResponseField name="timestamp" type="string (ISO 8601 datetime)">
+  Date and time when the aggression was detected.
+</ResponseField>
+
+<ResponseField name="videoNombre" type="string">
+  Name of the source video file in which the event was detected.
+</ResponseField>
+
+<ResponseField name="frameNum" type="integer">
+  Frame number within the video at which the aggression was identified.
+</ResponseField>
+
+<ResponseField name="cantPersonas" type="integer">
+  Number of people involved in the event.
+</ResponseField>
+
+<ResponseField name="idInvolucrados" type="string">
+  Serialized list of DeepSORT track IDs for the individuals involved.
+</ResponseField>
+
+<ResponseField name="tipoAgresion" type="string">
+  Classification label for the type of aggression detected.
+</ResponseField>
+
+<ResponseField name="distanciaEntre" type="number (double)">
+  Estimated distance between the involved individuals at the time of detection.
+</ResponseField>
+
+<ResponseField name="velocidadManos" type="string">
+  Serialized hand-velocity data for the involved individuals.
+</ResponseField>
+
+<ResponseField name="velocidadTorsos" type="string">
+  Serialized torso-velocity data for the involved individuals.
+</ResponseField>
+
+---
+
+## Endpoints
+
+### Create aggression record
+
+<ParamField body="timestamp" type="string" required>
+  ISO 8601 datetime of the detection (e.g. `2024-01-15T10:30:00`).
+</ParamField>
+
+<ParamField body="videoNombre" type="string">
+  Name of the source video file.
+</ParamField>
+
+<ParamField body="frameNum" type="integer">
+  Frame number within the video.
+</ParamField>
+
+<ParamField body="cantPersonas" type="integer">
+  Number of people involved.
+</ParamField>
+
+<ParamField body="idInvolucrados" type="string">
+  Serialized track IDs of involved individuals.
+</ParamField>
+
+<ParamField body="tipoAgresion" type="string">
+  Aggression type label.
+</ParamField>
+
+<ParamField body="distanciaEntre" type="number">
+  Distance between the individuals.
+</ParamField>
+
+<ParamField body="velocidadManos" type="string">
+  Serialized hand-velocity data.
+</ParamField>
+
+<ParamField body="velocidadTorsos" type="string">
+  Serialized torso-velocity data.
+</ParamField>
+
+```
+POST /agresiones
+```
+
+Creates a new aggression record. Returns the saved object including its generated `id`.
+
+```bash
+curl -X POST http://localhost:8085/agresiones \
+  -H "Content-Type: application/json" \
+  -d '{
+    "timestamp": "2024-06-01T14:23:00",
+    "videoNombre": "cam01_20240601.mp4",
+    "frameNum": 412,
+    "cantPersonas": 2,
+    "idInvolucrados": "[3, 7]",
+    "tipoAgresion": "golpe",
+    "distanciaEntre": 0.85,
+    "velocidadManos": "[1.2, 0.9]",
+    "velocidadTorsos": "[0.4, 0.3]"
+  }'
+```
+
+---
+
+### List all aggressions
+
+```
+GET /agresiones
+```
+
+Returns an array of all `Agresion` objects stored in the database.
+
+```bash
+curl -X GET http://localhost:8085/agresiones
+```
+
+---
+
+### Get aggression by ID
+
+<ParamField path="id" type="Long" required>
+  The numeric ID of the aggression record to retrieve.
+</ParamField>
+
+```
+GET /agresiones/{id}
+```
+
+Returns the matching `Agresion` object, or `404 Not Found` if no record exists with the given ID.
+
+```bash
+curl -X GET http://localhost:8085/agresiones/42
+```
+
+---
+
+### Count total records
+
+```
+GET /agresiones/count
+```
+
+Returns the total number of aggression records as a `Long`.
+
+```bash
+curl -X GET http://localhost:8085/agresiones/count
+```
+
+**Example response:**
+
+```json
+157
+```
+
+---
+
+### Health check
+
+```
+GET /agresiones/ping
+```
+
+Returns the plain string `pong`. Use this to verify the service is up.
+
+```bash
+curl -X GET http://localhost:8085/agresiones/ping
+```
+
+**Example response:**
+
+```
+pong
+```

@@ -1,0 +1,94 @@
+---
+title: "Local quickstart"
+description: "Run Espacios Seguros IA detection scripts on your own machine."
+---
+
+## Prerequisites
+
+- Python 3.13.3 or higher
+- `pip` available on your system PATH
+- A GPU is recommended. CPU-only execution is possible but significantly slower for real-time video processing.
+- A running MySQL instance that your scripts can connect to (scripts write detection results to the database on each run)
+
+<Steps>
+  <Step title="Download the YOLO model">
+    Download the YOLOv8m model weights and place them in a folder named `models/` at the project root.
+
+    ```bash
+    # Create the models directory if it doesn't exist
+    mkdir -p models
+
+    # Download yolov8m.pt
+    curl -L https://github.com/ultralytics/assets/releases/download/v8.3.0/yolov8m.pt -o models/yolov8m.pt
+    ```
+
+    <Note>
+      The script you run must reference the exact filename you placed in `models/`. If a script loads `yolo11x-pose.pt` (used for aggression detection), download that model separately and place it in `models/` as well.
+    </Note>
+  </Step>
+
+  <Step title="Install dependencies">
+    From the project root, install the required Python libraries:
+
+    ```bash
+    pip install ultralytics deep_sort_realtime
+    ```
+
+    For the weapon detection script, which uses Roboflow and Supervision, also install:
+
+    ```bash
+    pip install roboflow supervision mysql-connector-python
+    ```
+  </Step>
+
+  <Step title="Configure your database connection">
+    Each script contains a hardcoded MySQL connection block at the top. Before running, update the `host`, `user`, `password`, and `database` values to match your local MySQL instance.
+
+    ```python
+    db = mysql.connector.connect(
+        host="localhost",
+        user="your_user",
+        password="your_password",
+        database="your_database"
+    )
+    ```
+  </Step>
+
+  <Step title="Run a detection script">
+    Navigate to the folder containing the script you want to run and execute it:
+
+    ```bash
+    python nombre_del_archivo.py
+    ```
+
+    <CodeGroup>
+
+    ```bash Aggression detection
+    python agresiones.py
+    ```
+
+    ```bash Zone counting
+    python conteo_area.py
+    ```
+
+    ```bash Weapon detection
+    python weapon_detection_collab.py
+    ```
+
+    ```bash Trash segmentation
+    python trash_segmentation_prediction.py
+    ```
+
+    </CodeGroup>
+
+    The script processes the input video frame by frame, writes annotated output to a new video file, and inserts detection records into MySQL.
+  </Step>
+</Steps>
+
+## Available models
+
+| Model | Use case | Download |
+|---|---|---|
+| `yolov8m.pt` | General detection, zone counting | [Download](https://github.com/ultralytics/assets/releases/download/v8.3.0/yolov8m.pt) |
+| `yolo11x-pose.pt` | Aggression detection (pose estimation) | Via `ultralytics` auto-download |
+| `yolov8x.pt` | Higher-accuracy general detection | [Download](https://github.com/ultralytics/assets/releases/download/v8.3.0/yolov8x.pt) |

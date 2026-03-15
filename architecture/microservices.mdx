@@ -1,0 +1,118 @@
+---
+title: "Microservices"
+description: "Seven Spring Boot services expose detection data over REST APIs in a shared Docker network."
+---
+
+All microservices are Spring Boot applications containerized with Docker. They share a `micro-red` bridge network defined in `docker-compose.yml` and connect to a common MySQL container (`mysql-db`) on port 3306, except `basura-deteccion-service`, which connects to MongoDB Atlas.
+
+## Service reference
+
+### gestion-usuarios-service
+
+| Property | Value |
+|---|---|
+| Host port | 8081 |
+| Container port | 8080 |
+| Database | MySQL (`servicio`) |
+
+Manages user accounts and authentication for the platform.
+
+---
+
+### alerta-congestion-service
+
+| Property | Value |
+|---|---|
+| Host port | 8082 |
+| Container port | 8080 |
+| Database | MySQL (`servicio`) |
+
+Exposes congestion alert records written by the `conteo_area.py` script when zone occupancy exceeds the configured threshold (default: 5 persons per grid cell).
+
+---
+
+### conteo-zona-service
+
+| Property | Value |
+|---|---|
+| Host port | 8083 |
+| Container port | 8080 |
+| Database | MySQL (`sql5782791`) |
+
+Exposes per-zone person counts and per-person time-in-zone records. Connects to an external MySQL host (`sql5.freesqldatabase.com`) in the current configuration.
+
+---
+
+### personas_detectadas
+
+| Property | Value |
+|---|---|
+| Host port | 8084 |
+| Container port | 8080 |
+| Database | MySQL (`servicio`) |
+
+Tracks unique person IDs detected across all video sessions, with first-seen timestamps.
+
+---
+
+### agresiones-service
+
+| Property | Value |
+|---|---|
+| Host port | 8085 |
+| Container port | 8080 |
+| Database | MySQL (`servicio`) |
+
+Exposes aggression detection records including frame number, aggression type (`golpe_cabeza`, `movimiento_agresivo`, `empujon`, `jaloneo`), person IDs involved, and hand/torso velocity metrics.
+
+---
+
+### agresionesArmas
+
+| Property | Value |
+|---|---|
+| Host port | Not defined in docker-compose |
+| Database | MySQL (`sql5809114`) |
+
+Exposes weapon detection events written by `weapon_detection_collab.py`. Each record stores a tracked person ID and weapon type (`arma_blanca` or `arma_fuego`). Connects to `sql5.freesqldatabase.com`.
+
+---
+
+### basura-deteccion-service
+
+| Property | Value |
+|---|---|
+| Host port | Not defined in docker-compose |
+| Database | MongoDB Atlas |
+
+Exposes trash/garbage detection results. This is the only service that uses MongoDB instead of MySQL.
+
+<Note>
+  `basura-deteccion-service` connects to a MongoDB Atlas cluster instead of the shared `mysql-db` container. Its `application.properties` configures `spring.data.mongodb.uri` pointing to an Atlas connection string.
+</Note>
+
+## Docker network
+
+All services that are defined in `docker-compose.yml` share the `micro-red` network:
+
+```yaml
+networks:
+  micro-red:
+    driver: bridge
+```
+
+Services reference the MySQL container by its hostname `mysql-db` rather than `localhost`:
+
+```yaml
+environment:
+  SPRING_DATASOURCE_URL: jdbc:mysql://mysql-db:3306/servicio
+```
+
+## Starting all services
+
+```bash
+# From the microservices/ directory
+docker compose up --build
+```
+
+This builds and starts all services defined in `docker-compose.yml`, including the `mysql-db` container. Services with `depends_on: mysql-db` will wait for the database container to be ready before starting.

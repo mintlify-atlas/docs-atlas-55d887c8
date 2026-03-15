@@ -1,97 +1,71 @@
 ---
-title: "Introduction"
-description: "Welcome to the new home for your documentation"
+title: "Espacios Seguros IA"
+description: "AI-powered public space monitoring using YOLO and DeepSORT for real-time detection of persons, aggressions, weapons, and trash."
 ---
 
-## Setting up
-
-Get your documentation site up and running in minutes.
-
-<Card
-  title="Start here"
-  icon="rocket"
-  href="/quickstart"
-  horizontal
->
-  Follow our three step quickstart guide.
-</Card>
-
-## Make it yours
-
-Design a docs site that looks great and empowers your users.
-
-<Columns cols={2}>
-  <Card
-    title="Edit locally"
-    icon="pen-to-square"
-    href="/development"
-  >
-    Edit your docs locally and preview them in real time.
+<CardGroup cols={2}>
+  <Card title="Quick Start (Local)" icon="laptop" href="/quickstart-local">
+    Run the detection scripts on your own machine with a local GPU or CPU.
   </Card>
-  <Card
-    title="Customize your site"
-    icon="palette"
-    href="/essentials/settings"
-  >
-    Customize the design and colors of your site to match your brand.
+  <Card title="Quick Start (Google Colab)" icon="cloud" href="/quickstart-colab">
+    Run in the cloud using Google Colab with free or paid GPU runtimes.
   </Card>
-    <Card
-    title="Set up navigation"
-    icon="map"
-    href="/essentials/navigation"
-  >
-    Organize your docs to help users find what they need and succeed with your product.
+  <Card title="Architecture Overview" icon="sitemap" href="/architecture/overview">
+    Understand the microservices architecture and how each component fits together.
   </Card>
-  <Card
-    title="API documentation"
-    icon="terminal"
-    href="/api-reference/introduction"
-  >
-    Auto-generate API documentation from OpenAPI specifications.
+  <Card title="API Reference" icon="code" href="/api/overview">
+    Explore all REST API endpoints exposed by each microservice.
   </Card>
-</Columns>
+</CardGroup>
 
-## Create beautiful pages
+## What is Espacios Seguros IA?
 
-Everything you need to create world-class documentation.
+Espacios Seguros IA is an intelligent computer-vision system for automated monitoring of public spaces. It uses [YOLOv8](https://github.com/ultralytics/ultralytics) and [DeepSORT](https://github.com/levan92/deep_sort_realtime) to analyze live camera feeds and video recordings, detecting security incidents and environmental hazards in real time.
 
-<Columns cols={2}>
-  <Card
-    title="Write with MDX"
-    icon="pen-fancy"
-    href="/essentials/markdown"
-  >
-    Use MDX to style your docs pages.
-  </Card>
-  <Card
-    title="Code samples"
-    icon="code"
-    href="/essentials/code"
-  >
-    Add sample code to demonstrate how to use your product.
-  </Card>
-  <Card
-    title="Images"
-    icon="image"
-    href="/essentials/images"
-  >
-    Display images and other media.
-  </Card>
-  <Card
-    title="Reusable snippets"
-    icon="recycle"
-    href="/essentials/reusable-snippets"
-  >
-    Write once and reuse across your docs.
-  </Card>
-</Columns>
+The system is designed for security operators, city administrators, and authorities who need automated situational awareness across parks, streets, and other public areas.
 
-## Need inspiration?
+## Key capabilities
 
-<Card
-  title="See complete examples"
-  icon="stars"
-  href="https://mintlify.com/customers"
->
-  Browse our showcase of exceptional documentation sites.
-</Card>
+<CardGroup cols={2}>
+  <Card title="Person detection & tracking" icon="person" href="/modules/person-detection">
+    Detect and track individuals across frames using YOLO pose estimation and DeepSORT tracking.
+  </Card>
+  <Card title="Aggression detection" icon="hand-fist" href="/modules/aggression-detection">
+    Identify fights and physical altercations by analyzing skeletal keypoints, hand speed, and torso movement.
+  </Card>
+  <Card title="Weapon detection" icon="shield-exclamation" href="/modules/weapon-detection">
+    Detect firearms and other weapons using a custom-trained YOLO model fine-tuned on the Weapon Detection v2 dataset.
+  </Card>
+  <Card title="Trash segmentation" icon="trash" href="/modules/trash-detection">
+    Identify and track garbage accumulation with per-label classification and historical trend analysis.
+  </Card>
+  <Card title="Zone counting & congestion" icon="chart-bar" href="/modules/zone-counting">
+    Count people in defined zones and trigger congestion alerts when thresholds are exceeded.
+  </Card>
+  <Card title="Web dashboard" icon="display" href="/architecture/overview">
+    A browser-based frontend for administrators to view live detections, alerts, and historical analytics.
+  </Card>
+</CardGroup>
+
+## System components
+
+The platform is composed of:
+
+- **Python detection scripts** — Run locally or on Google Colab, consuming video from files or IP cameras and writing detections to a MySQL or MongoDB database.
+- **Spring Boot microservices** — Seven independent REST services each responsible for a specific detection domain, containerized with Docker.
+- **Web frontend** — HTML/JS dashboard panels for each detection type, connecting directly to the microservices APIs.
+- **MySQL + MongoDB** — Relational storage for structured event data and document storage for trash detection analytics.
+
+## Getting started
+
+<Steps>
+  <Step title="Choose your runtime">
+    Run detection scripts locally for real-time processing, or use Google Colab for cloud-based batch processing. See [Local Quickstart](/quickstart-local) or [Colab Quickstart](/quickstart-colab).
+  </Step>
+  <Step title="Deploy the microservices">
+    Use Docker Compose to bring up all seven Spring Boot services and the MySQL database. See [Docker Compose deployment](/deployment/docker-compose).
+  </Step>
+  <Step title="Open the dashboard">
+    Point the frontend HTML files to your running microservices to view detections and alerts.
+  </Step>
+</Steps>

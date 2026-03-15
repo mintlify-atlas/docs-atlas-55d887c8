@@ -1,0 +1,58 @@
+---
+title: "Architecture overview"
+description: "Three-tier architecture: Python AI detection, Spring Boot microservices, and a web frontend dashboard."
+---
+
+Espacios Seguros IA is built in three independent tiers that communicate through a shared database layer.
+
+## Tier 1 — Python AI layer
+
+Python scripts use YOLO models (via the `ultralytics` library) and DeepSORT tracking to process video input frame by frame. Each script is responsible for a single detection task. Scripts run either locally or in Google Colab and write their results directly to MySQL or MongoDB.
+
+Detection scripts:
+
+| Script | Task | Model |
+|---|---|---|
+| `agresiones.py` | Aggression detection via pose estimation | `yolo11x-pose.pt` |
+| `conteo_area.py` | Zone-based person counting and congestion alerts | `yolov8m.pt` |
+| `weapon_detection_collab.py` | Weapon classification (bladed / firearm) | Weapon_detection_v2 (Roboflow) |
+| `trash_segmentation_prediction.py` | Garbage detection and segmentation | Fine-tuned `yolov8m` |
+
+## Tier 2 — Spring Boot microservices layer
+
+Seven Spring Boot services expose the stored detection data via REST APIs. All services run as Docker containers in the `micro-red` bridge network and depend on a shared `mysql-db` container, except `basura-deteccion-service`, which uses MongoDB Atlas.
+
+| Service | Port | Database |
+|---|---|---|
+| `gestion-usuarios-service` | 8081 | MySQL |
+| `alerta-congestion-service` | 8082 | MySQL |
+| `conteo-zona-service` | 8083 | MySQL |
+| `personas_detectadas` | 8084 | MySQL |
+| `agresiones-service` | 8085 | MySQL |
+| `agresionesArmas` | — | MySQL |
+| `basura-deteccion-service` | — | MongoDB Atlas |
+
+## Tier 3 — Web frontend layer
+
+HTML and JavaScript dashboard panels consume the microservice REST APIs to display detection results, congestion alerts, and historical records. Each panel corresponds to a specific detection domain.
+
+## Data flow
+
+```
+Video input
+    └─► Python detection script (YOLO + DeepSORT)
+            └─► MySQL / MongoDB
+                    └─► Spring Boot microservice (REST API)
+                                └─► Web dashboard panel
+```
+
+## Explore the architecture
+
+<CardGroup cols={2}>
+  <Card title="Microservices" icon="server" href="/architecture/microservices">
+    Ports, databases, and responsibilities for all seven Spring Boot services.
+  </Card>
+  <Card title="AI models" icon="cpu" href="/architecture/ai-models">
+    YOLO model variants, DeepSORT tracking, and the weapon detection dataset.
+  </Card>
+</CardGroup>

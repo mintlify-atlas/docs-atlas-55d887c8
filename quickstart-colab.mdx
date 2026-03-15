@@ -1,0 +1,98 @@
+---
+title: "Google Colab quickstart"
+description: "Run Espacios Seguros IA detection scripts in a hosted Google Colab environment."
+---
+
+Google Colab lets you run detection scripts without a local GPU. Output videos are saved to the Colab session filesystem. Colab uses `yolov8x` — the larger, higher-accuracy variant — instead of `yolov8m` used locally.
+
+<Tip>
+  Before running any cells, set your Colab runtime to use a GPU. Go to **Runtime → Change runtime type** and select **T4 GPU** (or any available GPU option). This dramatically reduces processing time.
+</Tip>
+
+<Steps>
+  <Step title="Open a Google Colab session">
+    Go to [colab.research.google.com](https://colab.research.google.com) and create a new notebook.
+  </Step>
+
+  <Step title="Download the YOLOv8x model">
+    In a Colab cell, download the model weights:
+
+    ```python
+    !curl -L https://github.com/ultralytics/assets/releases/download/v8.3.0/yolov8x.pt -o yolov8x.pt
+    ```
+
+    `yolov8x` is the extra-large YOLO variant. It is more accurate than `yolov8m` but requires more memory and compute — Colab's free GPU tier handles it well.
+  </Step>
+
+  <Step title="Upload project files and model">
+    Upload your detection script (e.g., `agresiones.py`) and any input video files to the root of the Colab environment using the file panel on the left, or run:
+
+    ```python
+    from google.colab import files
+    files.upload()  # select your .py script and input video
+    ```
+
+    Make sure the `.pt` model file is in the same directory the script expects.
+  </Step>
+
+  <Step title="Install dependencies">
+    In a Colab cell, install the required libraries:
+
+    ```python
+    !pip install ultralytics deep_sort_realtime
+    ```
+
+    For the weapon detection script, also install:
+
+    ```python
+    !pip install roboflow supervision mysql-connector-python
+    ```
+  </Step>
+
+  <Step title="Run the detection script">
+    Execute the script using the `!` shell prefix:
+
+    ```python
+    !python nombre_del_archivo.py
+    ```
+
+    The `!` prefix tells Colab to run the command as a shell command rather than Python. The script will process the input video and save the annotated output to the Colab filesystem.
+
+    <CodeGroup>
+
+    ```python Aggression detection
+    !python agresiones.py
+    ```
+
+    ```python Zone counting
+    !python conteo_area.py
+    ```
+
+    ```python Weapon detection
+    !python weapon_detection_collab.py
+    ```
+
+    </CodeGroup>
+  </Step>
+
+  <Step title="Download the output">
+    After the script finishes, download the processed video from Colab:
+
+    ```python
+    from google.colab import files
+    files.download('procesado_pelea_2.mp4')
+    ```
+
+    Replace the filename with whatever output filename your script produces.
+  </Step>
+</Steps>
+
+## Local vs. Colab comparison
+
+| | Local | Google Colab |
+|---|---|---|
+| Model | `yolov8m.pt` (medium) | `yolov8x.pt` (extra-large) |
+| GPU required | Recommended | Provided free |
+| Real-time output | Yes (OpenCV window) | No (file output only) |
+| Script prefix | `python script.py` | `!python script.py` |
+| Output location | Local disk | Colab session filesystem |

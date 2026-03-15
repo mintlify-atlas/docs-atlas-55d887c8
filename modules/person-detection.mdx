@@ -1,0 +1,129 @@
+---
+title: "Person detection & tracking"
+description: "How Espacios Seguros IA detects persons with YOLO and assigns persistent identities across video frames using DeepSORT."
+---
+
+The person detection pipeline combines a YOLO object detector with a DeepSORT tracker. YOLO produces bounding boxes around every person visible in a frame; DeepSORT re-identifies each bounding box across subsequent frames and assigns a stable numeric ID that persists as long as the person remains in view.
+
+## Models used
+
+<Note>
+Two distinct YOLO variants serve different purposes in the system:
+
+- **`yolo11x-pose.pt`** — pose estimation model; produces 17 body keypoints per person. Used by the aggression-detection module.
+- **`yolov8x.pt` / `yolov8m.pt`** — standard object detection models; produce only bounding boxes. Used by the behaviour-tracking module (`deteccion_comportamiento.py`) and the zone-counting module (`conteo_area.py`).
+
+Choose the pose model only when keypoint data is required, as it is significantly heavier than the detection-only variants.
+</Note>
+
+## Prediction call
+
+Every frame is passed to the model with a confidence threshold of **0.4**. Detections below this threshold are discarded before any downstream logic runs.
+
+```python
+results = model.predict(frame, conf=0.4, verbose=False)[0]
+```
+
+| Parameter | Value | Meaning |
+|-----------|-------|------------------------------------------|
+| `conf` | `0.4` | Minimum detection confidence (40%) |
+| `verbose` | `False` | Suppress per-frame console output |
+
+## Keypoint extraction (pose model)
+
+When the pose model is active, each detected person yields 17 keypoints. The snippet below (from `agresiones.py` lines 79-89) shows how keypoints and bounding boxes are extracted and how hand/torso histories are updated for motion analysis:
+
+```python
+for i, kp in enumerate(results.keypoints):
+    pts = kp.data[0].cpu().numpy()          # shape: (17, 3) — x, y, confidence
+    person_pose = [(int(x), int(y)) for x, y, c in pts]
+    keypoints_all.append(person_pose)
+
+    box = results.boxes[i].xyxy[0].cpu().numpy().astype(int)
+    boxes.append(box)
+
+    person_id = tuple(box)                  # bounding box used as frame-local ID
+    hand_histories[person_id].append(person_pose[9])   # right wrist
+    torso_histories[person_id].append(person_pose[2])  # neck / torso
+```
+
+### Keypoint index reference
+
+| Index | Body part |
+|-------|-----------|
+| 0 | Nose / head |
+| 2 | Neck / upper torso |
+| 5 | Left shoulder |
+| 6 | Right shoulder |
+| 9 | Right wrist (hand) |
+| 10 | Left wrist (hand) |
+| 11 | Left hip |
+| 12 | Right hip |
+
+## DeepSORT tracking
+
+The behaviour-detection module (`deteccion_comportamiento.py`) uses `deep_sort_realtime` to maintain identities across frames:
+
+```python
+from deep_sort_realtime.deepsort_tracker import DeepSort
+
+tracker = DeepSort(max_age=30)
+
+# Feed YOLO detections into the tracker each frame
+detections = []
+for box in results.boxes.data:
+    x1, y1, x2, y2, conf, cls = box
+    if int(cls) == 0:   # class 0 = person
+        detections.append((
+            [int(x1), int(y1), int(x2 - x1), int(y2 - y1)],
+            conf,
+            'person'
+        ))
+
+tracks = tracker.update_tracks(detections, frame=frame)
+
+for track in tracks:
+    if not track.is_confirmed():
+        continue
+    track_id = track.track_id   # stable integer ID
+    l, t, r, b = track.to_ltrb()
+```
+
+`max_age=30` means a track is kept alive for up to 30 frames after the person disappears from view (e.g. brief occlusion) before the ID is retired.
+
+## What gets stored
+
+The `personas_detectadas` microservice (port **8084**) receives and stores one record per newly seen person:
+
+| Column | Type | Description |
+|--------|------|-------------|
+| `persona_id` | INT | DeepSORT / ByteTrack track ID |
+| `timestamp_detectado` | DATETIME | Wall-clock time of first detection |
+
+The zone-counting module also inserts a matching row into `tiempo_en_zona` to record how long each ID spent in each grid cell.
+
+## Main detection loop
+
+```python
+while cap.isOpened():
+    ret, frame = cap.read()
+    if not ret:
+        break
+
+    results = model.track(
+        frame,
+        persist=True,
+        conf=0.4,
+        classes=[0],              # persons only
+        tracker="bytetrack.yaml",
+        verbose=False
+    )
+
+    if results and results[0].boxes.id is not None:
+        ids   = results[0].boxes.id.int().tolist()
+        boxes = results[0].boxes.xyxy.cpu().numpy()
+
+        for box, id_persona in zip(boxes, ids):
+            x1, y1, x2, y2 = map(int, box)
+            # ... zone assignment, time accumulation, DB write
+```

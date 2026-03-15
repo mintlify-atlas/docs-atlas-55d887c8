@@ -1,0 +1,225 @@
+---
+title: "Gestion Usuarios service"
+description: "Register users, authenticate, and manage roles, passwords, and account status."
+---
+
+**Base URL:** `http://localhost:8081`
+
+The gestion-usuarios service handles all user-account operations. User data is stored in the `usuario` MySQL table. There is no token-based authentication — the `login` endpoint returns the full `Usuario` object on success.
+
+<Warning>
+  Passwords are stored and transmitted as plain strings. There is no hashing or token issuance at this time. Do not use real credentials in this system until a proper authentication layer is added.
+</Warning>
+
+---
+
+## The Usuario object
+
+<ResponseField name="id" type="integer">
+  Auto-generated primary key.
+</ResponseField>
+
+<ResponseField name="nombre" type="string">
+  Username used for login.
+</ResponseField>
+
+<ResponseField name="password" type="string">
+  Account password (plain text).
+</ResponseField>
+
+<ResponseField name="rol" type="integer">
+  Numeric role identifier (e.g. `1` for admin, `2` for operator — exact values are application-defined).
+</ResponseField>
+
+<ResponseField name="status" type="boolean">
+  Whether the account is active (`true`) or disabled (`false`).
+</ResponseField>
+
+---
+
+## Endpoints
+
+### Register a user
+
+<ParamField body="nombre" type="string" required>
+  Username for the new account.
+</ParamField>
+
+<ParamField body="password" type="string" required>
+  Password for the new account.
+</ParamField>
+
+<ParamField body="rol" type="integer">
+  Role to assign. Defaults to application logic if omitted.
+</ParamField>
+
+<ParamField body="status" type="boolean">
+  Initial account status. Defaults to `true` (active) if omitted.
+</ParamField>
+
+```
+POST /usuarios/registro
+```
+
+Creates a new user. Returns a plain-text success message on `200 OK`, or an error message with `400 Bad Request` if registration fails (e.g. duplicate username).
+
+```bash
+curl -X POST http://localhost:8081/usuarios/registro \
+  -H "Content-Type: application/json" \
+  -d '{"nombre": "operador1", "password": "secret", "rol": 2, "status": true}'
+```
+
+**Example response (`200 OK`):**
+
+```
+Usuario registrado con exito
+```
+
+---
+
+### Login
+
+<ParamField body="nombre" type="string" required>
+  Username of the account to authenticate.
+</ParamField>
+
+<ParamField body="password" type="string" required>
+  Password for the account.
+</ParamField>
+
+```
+POST /usuarios/login
+```
+
+Authenticates a user. Returns the `Usuario` object on `200 OK`, or `401 Unauthorized` if credentials are invalid.
+
+```bash
+curl -X POST http://localhost:8081/usuarios/login \
+  -H "Content-Type: application/json" \
+  -d '{"nombre": "operador1", "password": "secret"}'
+```
+
+**Example response (`200 OK`):**
+
+```json
+{
+  "id": 3,
+  "nombre": "operador1",
+  "password": "secret",
+  "rol": 2,
+  "status": true
+}
+```
+
+---
+
+### List active users
+
+```
+GET /usuarios/show
+```
+
+Returns an array of `Usuario` objects whose `status` is `true`.
+
+```bash
+curl -X GET http://localhost:8081/usuarios/show
+```
+
+**Example response:**
+
+```json
+[
+  { "id": 1, "nombre": "admin", "password": "adminpass", "rol": 1, "status": true },
+  { "id": 3, "nombre": "operador1", "password": "secret", "rol": 2, "status": true }
+]
+```
+
+---
+
+### Reset password
+
+<ParamField path="id" type="Long" required>
+  ID of the user whose password will be updated.
+</ParamField>
+
+<ParamField body="password" type="string" required>
+  The new plain-text password. Send as a raw JSON string body.
+</ParamField>
+
+```
+PUT /usuarios/{id}/password
+```
+
+Updates the password for the specified user. Returns `200 OK` with a confirmation string, or `404` if the user does not exist.
+
+```bash
+curl -X PUT http://localhost:8081/usuarios/3/password \
+  -H "Content-Type: application/json" \
+  -d '"newpassword123"'
+```
+
+**Example response (`200 OK`):**
+
+```
+Contraseña actualizada con exito
+```
+
+---
+
+### Change role
+
+<ParamField path="id" type="Long" required>
+  ID of the user whose role will be updated.
+</ParamField>
+
+<ParamField body="rol" type="integer" required>
+  The new role value. Send as a raw JSON integer body.
+</ParamField>
+
+```
+PUT /usuarios/{id}/rol
+```
+
+Updates the role for the specified user. Returns `200 OK` with a confirmation string, or `404` if the user does not exist.
+
+```bash
+curl -X PUT http://localhost:8081/usuarios/3/rol \
+  -H "Content-Type: application/json" \
+  -d '1'
+```
+
+**Example response (`200 OK`):**
+
+```
+Rol actualizado con exito
+```
+
+---
+
+### Change status
+
+<ParamField path="id" type="Long" required>
+  ID of the user whose status will be updated.
+</ParamField>
+
+<ParamField body="status" type="boolean" required>
+  The new status value (`true` to activate, `false` to deactivate). Send as a raw JSON boolean body.
+</ParamField>
+
+```
+PUT /usuarios/{id}/status
+```
+
+Activates or deactivates the specified user account. Returns `200 OK` with a confirmation string, or `404` if the user does not exist.
+
+```bash
+curl -X PUT http://localhost:8081/usuarios/3/status \
+  -H "Content-Type: application/json" \
+  -d 'false'
+```
+
+**Example response (`200 OK`):**
+
+```
+Status actualizado con exito
+```

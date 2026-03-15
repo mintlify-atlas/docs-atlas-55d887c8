@@ -1,0 +1,97 @@
+---
+title: "AI models"
+description: "YOLO model variants, DeepSORT tracking, and the weapon detection dataset used in Espacios Seguros IA."
+---
+
+## YOLO models
+
+Espacios Seguros IA uses several YOLO model variants depending on the detection task and execution environment.
+
+### yolo11x-pose.pt — aggression detection
+
+Used exclusively by `agresiones.py`. This is a pose estimation model that returns 17 keypoints per detected person. The aggression detection logic operates on keypoint coordinates directly:
+
+| Keypoint index | Body part |
+|---|---|
+| 0 | Head |
+| 2 | Torso / neck |
+| 9 | Right hand |
+| 10 | Left hand |
+
+Aggression is flagged when two persons are within a proximity threshold and one or more of these conditions holds:
+
+- A hand keypoint (index 9 or 10) is within 60 pixels of the other person's head keypoint (index 0) — classified as `golpe_cabeza`
+- Both persons show high hand speed (>10 and >5 px/frame respectively) with sufficient torso movement — classified as `movimiento_agresivo`
+- Either person's torso velocity exceeds 10 px/frame — classified as `empujon`
+- A head strike occurs alongside hand speed above 5 px/frame — classified as `jaloneo`
+
+All predictions use `conf=0.4` as the confidence threshold.
+
+### yolov8m.pt — local general detection
+
+Used by `conteo_area.py` for person detection and zone counting. `yolov8m` is the medium-weight YOLOv8 variant, balancing speed and accuracy for local hardware. Class filter `classes=[0]` restricts detection to persons only.
+
+Download: `https://github.com/ultralytics/assets/releases/download/v8.3.0/yolov8m.pt`
+
+### yolov8x.pt — Colab general detection
+
+The extra-large YOLOv8 variant. Used in the Google Colab execution environment where GPU memory is less constrained. Offers higher detection accuracy than `yolov8m` at the cost of slower inference.
+
+Download: `https://github.com/ultralytics/assets/releases/download/v8.3.0/yolov8x.pt`
+
+### Weapon_detection_v2 — weapon classification
+
+A custom fine-tuned YOLO model hosted on Roboflow. The `weapon_detection_collab.py` script loads it via the Roboflow Python SDK.
+
+**Dataset details** (from `data.yaml`):
+
+| Property | Value |
+|---|---|
+| Roboflow workspace | `m-qczea` |
+| Project | `weapon_detection_v2-rdpq3` |
+| Version | 2 |
+| License | CC BY 4.0 |
+| Number of classes | 2 |
+| Class 0 | `arma_blanca` (bladed weapon) |
+| Class 1 | `arma_fuego` (firearm) |
+
+The script maps raw class IDs to human-readable labels (`"0"` → `arma_blanca`, `"1"` → `arma_fuego`) before writing to the database.
+
+**Inference settings:**
+
+```python
+results = model.predict(frame, confidence=50, overlap=0.5)
+```
+
+A 60-second cooldown is enforced between database inserts for the same tracked object to prevent duplicate alerts.
+
+### Fine-tuned yolov8m — trash segmentation
+
+Used by `trash_segmentation_prediction.py`. This is a custom-trained YOLOv8m model with weights stored at:
+
+```
+runs/detect/yolov8m_entrenamiento8/weights/best.pt
+```
+
+Inference uses `conf=0.25`.
+
+## DeepSORT tracking
+
+DeepSORT (Deep Simple Online and Realtime Tracking) assigns persistent IDs to detected objects across video frames. It is used in the zone counting script to track individual persons as they move between grid cells and accumulate time-in-zone metrics.
+
+DeepSORT is loaded via the `deep_sort_realtime` library:
+
+```python
+pip install deep_sort_realtime
+```
+
+For weapon detection, the `weapon_detection_collab.py` script uses `supervision.ByteTrack` as an alternative tracker, which provides stable `tracker_id` values for each detected weapon instance.
+
+## Confidence thresholds
+
+| Script | Model | Confidence threshold |
+|---|---|---|
+| `agresiones.py` | `yolo11x-pose.pt` | 0.4 |
+| `conteo_area.py` | `yolov8m.pt` | 0.4 |
+| `weapon_detection_collab.py` | Weapon_detection_v2 | 50% (Roboflow scale) |
+| `trash_segmentation_prediction.py` | Fine-tuned yolov8m | 0.25 |

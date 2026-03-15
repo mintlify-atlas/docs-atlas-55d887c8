@@ -1,0 +1,69 @@
+---
+title: "Agresiones Armas service (weapon alerts)"
+description: "Retrieve weapon detection alerts recorded by the YOLO pipeline."
+---
+
+The agresionesArmas service stores weapon detection events in the `alerta_arma` MySQL table. This service runs standalone and is **not included** in the shared `docker-compose.yml`.
+
+<Note>
+  Unlike the other services, `ArmasController` does not declare `@CrossOrigin`. Verify the CORS configuration of your deployment before calling this service from a browser.
+</Note>
+
+---
+
+## The AlertaArma object
+
+<ResponseField name="id" type="Long">
+  Auto-generated primary key.
+</ResponseField>
+
+<ResponseField name="idPersona" type="integer">
+  DeepSORT track ID of the person detected carrying a weapon.
+</ResponseField>
+
+<ResponseField name="tipoArma" type="string">
+  Classification label for the type of weapon detected (e.g. `knife`, `pistol`).
+</ResponseField>
+
+<ResponseField name="timestamp" type="string (ISO 8601 datetime)">
+  Date and time when the weapon was detected.
+</ResponseField>
+
+---
+
+## Endpoints
+
+### List all weapon detection alerts
+
+```
+GET /api/armas/alertas
+```
+
+Returns an array of all `AlertaArma` objects stored in the database.
+
+```bash
+curl -X GET http://localhost:<port>/api/armas/alertas
+```
+
+**Example response:**
+
+```json
+[
+  {
+    "id": 1,
+    "idPersona": 12,
+    "tipoArma": "knife",
+    "timestamp": "2024-06-01T09:15:30"
+  },
+  {
+    "id": 2,
+    "idPersona": 5,
+    "tipoArma": "pistol",
+    "timestamp": "2024-06-02T11:42:00"
+  }
+]
+```
+
+<Note>
+  The port for this service is not defined in the shared `docker-compose.yml`. Check your local deployment configuration for the correct port number.
+</Note>

@@ -1,0 +1,208 @@
+---
+title: "Docker Compose deployment"
+description: "Deploy all Espacios Seguros IA microservices with a single Docker Compose file."
+---
+
+The `docker-compose.yml` at `microservices/` orchestrates the MySQL database and all five Spring Boot microservices on a shared bridge network.
+
+<Note>
+`basura-deteccion-service` (MongoDB-backed) and `agresionesArmas` are **not** included in this Compose file and must be deployed separately.
+</Note>
+
+## Deployment workflow
+
+<Steps>
+  <Step title="Prerequisites">
+    Install [Docker Desktop](https://www.docker.com/products/docker-desktop/) or Docker Engine + Compose plugin (v2+).
+
+    Verify your installation:
+
+    ```bash
+    docker --version
+    docker compose version
+    ```
+  </Step>
+
+  <Step title="Clone and navigate">
+    ```bash
+    git clone <repository-url>
+    cd microservices
+    ```
+  </Step>
+
+  <Step title="Start all services">
+    ```bash
+    docker compose up -d
+    ```
+
+    The `-d` flag runs containers in the background. Docker will build each service image from its local `Dockerfile` on the first run.
+  </Step>
+
+  <Step title="Verify services are running">
+    ```bash
+    docker compose ps
+    ```
+
+    All containers should show status `Up`. Check logs if any service fails to start:
+
+    ```bash
+    docker compose logs -f
+    ```
+  </Step>
+
+  <Step title="Stop all services">
+    ```bash
+    docker compose down
+    ```
+
+    This stops and removes containers but **preserves** the `mysql-data` volume. To also remove the volume:
+
+    ```bash
+    docker compose down -v
+    ```
+  </Step>
+</Steps>
+
+## Full `docker-compose.yml`
+
+```yaml
+services:
+  mysql-db:
+    image: mysql:8
+    container_name: mysql-db
+    restart: always
+    environment:
+      MYSQL_ROOT_PASSWORD: mosca_311
+      MYSQL_DATABASE: servicio
+      MYSQL_PASSWORD: mosca_311
+    ports:
+      - "3307:3306"
+    volumes:
+      - mysql-data:/var/lib/mysql
+    networks:
+      - micro-red
+
+  gestion-usuarios-service:
+    build:
+      context: ./gestion-usuarios-service
+    container_name: gestion-usuarios-service
+    depends_on:
+      - mysql-db
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:mysql://mysql-db:3306/servicio
+      SPRING_DATASOURCE_USERNAME: root
+      SPRING_DATASOURCE_PASSWORD: mosca_311
+    ports:
+      - "8081:8080"
+    networks:
+      - micro-red
+
+  alerta-congestion-service:
+    build:
+      context: ./alerta-congestion-service
+    container_name: alerta-congestion-service
+    depends_on:
+      - mysql-db
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:mysql://mysql-db:3306/servicio
+      SPRING_DATASOURCE_USERNAME: root
+      SPRING_DATASOURCE_PASSWORD: mosca_311
+    ports:
+      - "8082:8080"
+    networks:
+      - micro-red
+
+  conteo-zona-service:
+    build:
+      context: ./conteo-zona-service
+    container_name: conteo-zona-service
+    depends_on:
+      - mysql-db
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:mysql://mysql-db:3306/servicio
+      SPRING_DATASOURCE_USERNAME: root
+      SPRING_DATASOURCE_PASSWORD: mosca_311
+    ports:
+      - "8083:8080"
+    networks:
+      - micro-red
+
+  personas_detectadas:
+    build:
+      context: ./personas_detectadas
+    container_name: personas_detectadas
+    depends_on:
+      - mysql-db
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:mysql://mysql-db:3306/servicio
+      SPRING_DATASOURCE_USERNAME: root
+      SPRING_DATASOURCE_PASSWORD: mosca_311
+    ports:
+      - "8084:8080"
+    networks:
+      - micro-red
+
+  agresiones-service:
+    build:
+      context: ./agresiones-service
+    container_name: agresiones-service
+    depends_on:
+      - mysql-db
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:mysql://mysql-db:3306/servicio
+      SPRING_DATASOURCE_USERNAME: root
+      SPRING_DATASOURCE_PASSWORD: mosca_311
+    ports:
+      - "8085:8080"
+    networks:
+      - micro-red
+
+volumes:
+  mysql-data:
+
+networks:
+  micro-red:
+    driver: bridge
+```
+
+## Service reference
+
+| Service | Host port | Container port | Description |
+|---------|-----------|----------------|-------------|
+| `mysql-db` | 3307 | 3306 | MySQL 8 database shared by all services |
+| `gestion-usuarios-service` | 8081 | 8080 | User management |
+| `alerta-congestion-service` | 8082 | 8080 | Congestion alert storage & API |
+| `conteo-zona-service` | 8083 | 8080 | Zone count storage & API |
+| `personas_detectadas` | 8084 | 8080 | Detected persons storage & API |
+| `agresiones-service` | 8085 | 8080 | Aggression event storage & API |
+
+## Networking — `micro-red`
+
+All containers join the `micro-red` bridge network. Inside this network, services reach each other by **container name** (not `localhost`). This is why the datasource URL uses `mysql-db:3306`:
+
+```yaml
+SPRING_DATASOURCE_URL: jdbc:mysql://mysql-db:3306/servicio
+```
+
+From the host machine, MySQL is accessible at `localhost:3307`.
+
+## Data persistence — `mysql-data`
+
+The named volume `mysql-data` maps to `/var/lib/mysql` inside the MySQL container. Data survives container restarts and `docker compose down`. It is only removed with `docker compose down -v` or by manually deleting the volume:
+
+```bash
+docker volume rm microservices_mysql-data
+```
+
+## Useful commands
+
+```bash
+# Rebuild a specific service after code changes
+docker compose up -d --build agresiones-service
+
+# Follow logs for one service
+docker compose logs -f conteo-zona-service
+
+# Open a MySQL shell inside the container
+docker exec -it mysql-db mysql -u root -p servicio
+```

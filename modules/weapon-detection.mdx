@@ -1,0 +1,143 @@
+---
+title: "Weapon detection"
+description: "Custom-trained YOLO model for detecting bladed and firearm weapons in video streams."
+---
+
+The weapon-detection module uses a **custom-trained YOLO model** hosted on Roboflow to identify weapons in video frames. Detected weapons are tracked across frames with ByteTrack, and alerts are written to MySQL with a cooldown to prevent duplicate records.
+
+<Warning>
+False positives increase significantly in complex scenes with high visual clutter (crowded environments, reflective surfaces, partial occlusions). Tune `CONFIDENCE_THRESHOLD` higher and review flagged frames manually before acting on alerts.
+</Warning>
+
+## Dataset — `Weapon_detection_v2-2`
+
+The model was trained on a custom Roboflow dataset with the following configuration (`data.yaml`):
+
+```yaml
+train: ../train/images
+val:   ../valid/images
+test:  ../test/images
+
+nc: 2
+names: ['0', '1']
+
+roboflow:
+  workspace: m-qczea
+  project: weapon_detection_v2-rdpq3
+  version: 2
+  license: CC BY 4.0
+  url: https://universe.roboflow.com/m-qczea/weapon_detection_v2-rdpq3/dataset/2
+```
+
+| Field | Value |
+|-------|-------|
+| Number of classes | 2 |
+| Class `0` | `arma_blanca` (bladed weapon) |
+| Class `1` | `arma_fuego` (firearm) |
+| License | CC BY 4.0 |
+
+## Loading the model
+
+The model is loaded via the Roboflow Python client:
+
+```python
+from roboflow import Roboflow
+
+rf = Roboflow(api_key="<YOUR_API_KEY>")
+project = rf.workspace("m-qczea").project("weapon_detection_v2-rdpq3")
+version  = project.version(2)
+model    = version.model
+```
+
+## Confidence thresholds
+
+| Parameter | Value | Description |
+|-----------|-------|-------------|
+| `CONFIDENCE_THRESHOLD` | `50` | Minimum confidence % for a detection to be accepted |
+| `IOU_THRESHOLD` | `0.5` | Overlap threshold for non-maximum suppression |
+| `COOLDOWN_SECONDS` | `60.0` | Minimum seconds between consecutive DB inserts (global, per run) |
+
+The combined-module script (`armas_agresiones.py`) uses a slightly lower confidence of **45** to allow the tracker to maintain continuity on partially occluded weapons.
+
+## Detection loop
+
+```python
+tracker       = sv.ByteTrack()
+box_annotator = sv.BoxAnnotator()
+label_annotator = sv.LabelAnnotator()
+
+while cap.isOpened():
+    ret, frame = cap.read()
+    if not ret:
+        break
+
+    frame_count += 1
+
+    # Run inference via Roboflow hosted API
+    results    = model.predict(frame,
+                               confidence=CONFIDENCE_THRESHOLD,
+                               overlap=IOU_THRESHOLD).json()
+    detections = sv.Detections.from_inference(results)
+
+    if len(detections) > 0:
+        detections = tracker.update_with_detections(detections)
+
+        tracker_ids = detections.tracker_id
+        confidences = detections.confidence
+        class_names = detections['class_name']
+
+        if tracker_ids is not None:
+            labels = []
+            for tracker_id, class_name, confidence in zip(
+                    tracker_ids, class_names, confidences):
+                labels.append(f"ID:{tracker_id} {class_name} {confidence:.2f}")
+                insert_into_db(track_id=int(tracker_id),
+                               class_name=class_name)
+
+            frame = box_annotator.annotate(scene=frame,
+                                           detections=detections)
+            frame = label_annotator.annotate(scene=frame,
+                                             detections=detections,
+                                             labels=labels)
+```
+
+## Alert cooldown
+
+A global cooldown prevents the same detection event from flooding the database:
+
+```python
+COOLDOWN_SECONDS = 60.0
+last_global_alert_time = 0
+
+def insert_into_db(track_id, class_name):
+    global last_global_alert_time
+    current_time = time.time()
+
+    time_since_last = current_time - last_global_alert_time
+    if time_since_last < COOLDOWN_SECONDS:
+        print(f"Cooldown activo. Faltan {int(COOLDOWN_SECONDS - time_since_last)}s")
+        return
+
+    tipo_arma = "arma_blanca" if str(class_name) == "0" else "arma_fuego"
+
+    query = "INSERT INTO armas_deteccion (id_persona, tipo_arma) VALUES (%s, %s)"
+    cursor.execute(query, (track_id, tipo_arma))
+    conn.commit()
+
+    last_global_alert_time = current_time
+```
+
+The combined module (`armas_agresiones.py`) uses a shorter cooldown of **2 seconds** for the DB insert and **30 seconds** before uploading a snapshot image to imgbb.
+
+## Database schema
+
+| Column | Type | Description |
+|--------|------|-------------|
+| `id_persona` | INT | ByteTrack tracker ID |
+| `tipo_arma` | VARCHAR | `arma_blanca` or `arma_fuego` |
+
+The `agresionesArmas` service stores and exposes weapon detection events. It is not included in the main `docker-compose.yml` and must be deployed separately.
+
+<Note>
+The combined `armas_agresiones.py` script also records an `imagen_url` field (uploaded to imgbb) and stores to the `alerta_arma` table instead of `armas_deteccion`. Verify which table your service queries.
+</Note>

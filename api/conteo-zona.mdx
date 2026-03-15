@@ -1,0 +1,120 @@
+---
+title: "Conteo Zona service"
+description: "Query per-zone people-count records by exact timestamp or datetime range."
+---
+
+**Base URL:** `http://localhost:8083`
+
+The conteo-zona service records how many people are present in each grid zone at a given moment. Data is written by the monitoring pipeline and stored in the `conteo_zona` MySQL table.
+
+---
+
+## The ConteoZona object
+
+<ResponseField name="id" type="integer">
+  Auto-generated primary key.
+</ResponseField>
+
+<ResponseField name="fila" type="integer">
+  Row index of the monitored grid zone.
+</ResponseField>
+
+<ResponseField name="columna" type="integer">
+  Column index of the monitored grid zone.
+</ResponseField>
+
+<ResponseField name="cantidad" type="integer">
+  Number of people counted in this zone at the recorded timestamp.
+</ResponseField>
+
+<ResponseField name="timestamp" type="string (ISO 8601 datetime)">
+  Date and time when the count was recorded.
+</ResponseField>
+
+---
+
+## Endpoints
+
+### Get records at an exact timestamp
+
+<ParamField query="timestamp" type="string" required>
+  ISO 8601 datetime to match exactly (e.g. `2024-01-15T10:30:00`). Must be URL-encoded when passed in a shell.
+</ParamField>
+
+```
+GET /conteo/por-fecha?timestamp={datetime}
+```
+
+Returns all `ConteoZona` records whose `timestamp` matches the given value exactly.
+
+```bash
+curl -X GET "http://localhost:8083/conteo/por-fecha?timestamp=2024-06-01T10:30:00"
+```
+
+**Example response:**
+
+```json
+[
+  {
+    "id": 101,
+    "fila": 0,
+    "columna": 0,
+    "cantidad": 4,
+    "timestamp": "2024-06-01T10:30:00"
+  },
+  {
+    "id": 102,
+    "fila": 0,
+    "columna": 1,
+    "cantidad": 7,
+    "timestamp": "2024-06-01T10:30:00"
+  }
+]
+```
+
+---
+
+### Get records in a datetime range
+
+<ParamField query="desde" type="string" required>
+  Start of the range in ISO 8601 format (inclusive), e.g. `2024-01-15T08:00:00`.
+</ParamField>
+
+<ParamField query="hasta" type="string" required>
+  End of the range in ISO 8601 format (inclusive), e.g. `2024-01-15T18:00:00`.
+</ParamField>
+
+```
+GET /conteo/por-rango?desde={datetime}&hasta={datetime}
+```
+
+Returns all `ConteoZona` records whose `timestamp` falls within the given range.
+
+```bash
+curl -X GET "http://localhost:8083/conteo/por-rango?desde=2024-06-01T08:00:00&hasta=2024-06-01T18:00:00"
+```
+
+**Example response:**
+
+```json
+[
+  {
+    "id": 88,
+    "fila": 1,
+    "columna": 2,
+    "cantidad": 3,
+    "timestamp": "2024-06-01T08:15:00"
+  },
+  {
+    "id": 89,
+    "fila": 1,
+    "columna": 3,
+    "cantidad": 11,
+    "timestamp": "2024-06-01T12:00:00"
+  }
+]
+```
+
+<Note>
+  Both `desde` and `hasta` are required. The service uses Spring's `@DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME)` binding — pass values without a timezone offset (local time assumed).
+</Note>

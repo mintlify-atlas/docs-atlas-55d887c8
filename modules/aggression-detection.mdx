@@ -1,0 +1,218 @@
+---
+title: "Aggression detection"
+description: "Pose-based aggression detection using YOLO keypoints, motion speed metrics, and proximity thresholds."
+---
+
+The aggression-detection module operates on pose keypoints produced by `yolo11x-pose.pt`. Rather than classifying a still frame, it computes **motion metrics over a rolling window of 8 frames** and then evaluates four distinct aggression indicators for every pair of persons detected in the scene.
+
+## Detection pipeline
+
+<Steps>
+  <Step title="Run pose estimation">
+    Each video frame is passed to the pose model. Every detected person yields 17 keypoints (x, y coordinates) and a bounding box.
+
+    ```python
+    results = model.predict(frame, conf=0.4, verbose=False)[0]
+    ```
+  </Step>
+
+  <Step title="Build motion histories">
+    A rolling deque of length 8 is maintained per person for the right wrist (`index 9`) and the torso/neck (`index 2`). A person is identified by the tuple of their bounding-box coordinates within the frame.
+
+    ```python
+    hand_histories  = defaultdict(lambda: deque(maxlen=8))
+    torso_histories = defaultdict(lambda: deque(maxlen=8))
+
+    person_id = tuple(box)                       # frame-local identity
+    hand_histories[person_id].append(person_pose[9])   # right wrist
+    torso_histories[person_id].append(person_pose[2])  # neck / torso
+    ```
+  </Step>
+
+  <Step title="Compute speed metrics">
+    Speed is the mean Euclidean displacement between consecutive positions in the history window.
+
+    ```python
+    def euclidean(p1, p2):
+        return np.linalg.norm(np.array(p1) - np.array(p2))
+
+    def hand_speed(history):
+        if len(history) < 2:
+            return 0
+        speeds = [euclidean(history[i], history[i+1])
+                  for i in range(len(history) - 1)]
+        return np.mean(speeds)
+
+    def torso_speed(history):
+        if len(history) < 2:
+            return 0
+        speeds = [euclidean(history[i], history[i+1])
+                  for i in range(len(history) - 1)]
+        return np.mean(speeds)
+    ```
+  </Step>
+
+  <Step title="Evaluate aggression for each pair">
+    For every pair `(i, j)` of detected persons, `detect_aggression` is called. The function first checks proximity and then evaluates each aggression type.
+
+    ```python
+    for i in range(len(keypoints_all)):
+        for j in range(i + 1, len(keypoints_all)):
+            id_i = tuple(boxes[i])
+            id_j = tuple(boxes[j])
+
+            hs_i = hand_speed(hand_histories[id_i])
+            hs_j = hand_speed(hand_histories[id_j])
+            th_i = torso_histories[id_i]
+            th_j = torso_histories[id_j]
+
+            if detect_aggression(
+                keypoints_all[i], keypoints_all[j],
+                hs_i, hs_j, th_i, th_j
+            ):
+                # flag frame, classify types, write to DB
+    ```
+  </Step>
+
+  <Step title="Store to MySQL">
+    On a positive detection the event is persisted to the `agresiones_detectadas` table and the frame is annotated in the output video.
+  </Step>
+</Steps>
+
+## `detect_aggression` function
+
+This is the core decision function, reproduced directly from `agresiones.py`:
+
+```python
+def detect_aggression(pose1, pose2, hand_speed1, hand_speed2,
+                      torso_hist1, torso_hist2):
+    # Proximity gate: torso-to-torso distance must be < 30 px
+    d = euclidean(pose1[2], pose2[2])
+    if d > 30:
+        return False
+
+    head2  = pose2[0]          # index 0 — nose / head of person 2
+    hand_r = pose1[9]          # index 9 — right wrist of person 1
+    hand_l = pose1[10]         # index 10 — left wrist of person 1
+
+    golpe_cabeza = (
+        euclidean(hand_r, head2) < 60 or
+        euclidean(hand_l, head2) < 60
+    )
+
+    movimiento_agresivo = hand_speed1 > 10 and hand_speed2 > 5
+
+    velocidad_torso1 = torso_speed(torso_hist1)
+    velocidad_torso2 = torso_speed(torso_hist2)
+    empujon = velocidad_torso1 > 10 or velocidad_torso2 > 10
+
+    jaloneo = golpe_cabeza and (hand_speed1 > 5 or hand_speed2 > 5)
+
+    torso_movimiento_suficiente = velocidad_torso1 > 3 or velocidad_torso2 > 3
+
+    return (
+        golpe_cabeza or
+        (movimiento_agresivo and torso_movimiento_suficiente and d < 30) or
+        empujon or
+        jaloneo
+    )
+```
+
+## Aggression types
+
+### `golpe_cabeza` — head strike
+
+Triggered when person 1's right **or** left wrist is within **60 px** (Euclidean distance) of person 2's head keypoint (index 0).
+
+```python
+golpe_cabeza = (
+    euclidean(hand_r, head2) < 60 or
+    euclidean(hand_l, head2) < 60
+)
+```
+
+### `movimiento_agresivo` — aggressive movement
+
+Triggered when **both** persons show elevated hand speed simultaneously: person 1 above **10 px/frame** and person 2 above **5 px/frame**. This combination indicates a mutual rapid-motion exchange rather than a single person gesturing.
+
+```python
+movimiento_agresivo = hand_speed1 > 10 and hand_speed2 > 5
+```
+
+> This flag only fires as part of the final return condition when `torso_movimiento_suficiente` is also true (`torso_speed > 3` for either person) and `d < 30`.
+
+### `empujon` — push / shove
+
+Triggered when either person's **torso** moves faster than **10 px/frame**. High torso velocity indicates a whole-body displacement consistent with a push.
+
+```python
+empujon = velocidad_torso1 > 10 or velocidad_torso2 > 10
+```
+
+### `jaloneo` — grab / pull
+
+Triggered when a head strike **and** elevated hand speed (> 5 px/frame for either person) occur together. This combination suggests a grabbing motion directed toward the opponent's head.
+
+```python
+jaloneo = golpe_cabeza and (hand_speed1 > 5 or hand_speed2 > 5)
+```
+
+## Keypoint indices used
+
+| Index | Body part | Used for |
+|-------|-----------|----------|
+| 0 | Nose / head | Target of `golpe_cabeza` |
+| 2 | Neck / upper torso | Proximity gate, `empujon` |
+| 9 | Right wrist | `golpe_cabeza`, hand speed |
+| 10 | Left wrist | `golpe_cabeza`, hand speed |
+
+## Proximity threshold
+
+Before any aggression type is evaluated, the Euclidean distance between the two persons' **torso keypoints (index 2)** is checked. If this distance exceeds **30 px** the function returns `False` immediately — no aggression is possible between persons who are far apart.
+
+```python
+d = euclidean(pose1[2], pose2[2])
+if d > 30:
+    return False
+```
+
+## Database insert
+
+A positive detection triggers an `INSERT` into the `agresiones_detectadas` table with the following fields:
+
+```python
+sql = """
+    INSERT INTO agresiones_detectadas
+    (timestamp, video_nombre, frame_num, cant_personas,
+     id_involucrados, tipo_agresion, distancia_entre,
+     velocidad_manos, velocidad_torsos)
+    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+"""
+data = (
+    datetime.now(),        # timestamp
+    input_video,           # source video filename
+    frame_number,          # frame index in the video
+    len(keypoints_all),    # total persons in frame
+    involucrados_str,      # "box_i,box_j" string
+    tipo_agresion_str,     # comma-separated type list
+    d,                     # torso-to-torso distance (px)
+    velocidad_manos_str,   # "speed_i,speed_j"
+    velocidad_torsos_str   # "torso_speed_i,torso_speed_j"
+)
+cursor.execute(sql, data)
+db.commit()
+```
+
+| Column | Example value | Description |
+|--------|---------------|-------------|
+| `timestamp` | `2026-03-15 14:32:01` | Detection wall-clock time |
+| `video_nombre` | `pelea_2.mp4` | Source file name |
+| `frame_num` | `342` | Frame index |
+| `cant_personas` | `3` | Total persons in frame |
+| `id_involucrados` | `(10,20,430,210),(...)` | Bounding boxes of the pair |
+| `tipo_agresion` | `golpe_cabeza,jaloneo` | Comma-separated type list |
+| `distancia_entre` | `18.4` | Torso distance in pixels |
+| `velocidad_manos` | `12.3,6.8` | Hand speeds for each person |
+| `velocidad_torsos` | `11.1,4.2` | Torso speeds for each person |
+
+The **`agresiones-service`** microservice (port **8085**) reads from and writes to this table, exposing the data via its REST API.

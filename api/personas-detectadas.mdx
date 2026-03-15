@@ -1,0 +1,58 @@
+---
+title: "Personas Detectadas service"
+description: "Query person detection records, including counts grouped by day of the week."
+---
+
+**Base URL:** `http://localhost:8084`
+
+The personas_detectadas service stores individual person detection events produced by the DeepSORT tracker. Each row in the `personas_detectadas` MySQL table represents one detection of a tracked person at a specific moment.
+
+---
+
+## The Deteccion object
+
+<ResponseField name="id" type="integer">
+  Auto-generated primary key.
+</ResponseField>
+
+<ResponseField name="personaId" type="integer">
+  DeepSORT track ID assigned to the detected person.
+</ResponseField>
+
+<ResponseField name="timestampDetectado" type="string (ISO 8601 datetime)">
+  Date and time when the person was detected.
+</ResponseField>
+
+---
+
+## Endpoints
+
+### Get detection counts by weekday
+
+```
+GET /deteccion/por-dia-semana
+```
+
+Returns a `Map<String, Long>` where each key is a Spanish weekday name and the value is the total number of detection records for that day.
+
+```bash
+curl -X GET http://localhost:8084/deteccion/por-dia-semana
+```
+
+**Example response:**
+
+```json
+{
+  "MONDAY": 1042,
+  "TUESDAY": 987,
+  "WEDNESDAY": 1130,
+  "THURSDAY": 1055,
+  "FRIDAY": 1298,
+  "SATURDAY": 743,
+  "SUNDAY": 401
+}
+```
+
+<Note>
+  The weekday keys returned depend on how the underlying service queries the database. Keys are Java `DayOfWeek` enum names in uppercase English.
+</Note>

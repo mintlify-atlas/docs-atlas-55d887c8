@@ -1,0 +1,260 @@
+---
+title: "Configuration"
+description: "Environment variables, Spring Boot properties, and Python script credentials for all Espacios Seguros IA services."
+---
+
+<Warning>
+Several Python analysis scripts contain **hardcoded database credentials** (host, username, password). These should be moved to environment variables or a secrets manager before any production or shared deployment. See [Python script credentials](#python-script-credentials) below for the affected files and the values to change.
+</Warning>
+
+## Environment variables (Docker Compose)
+
+These variables are injected by `docker-compose.yml` and override the defaults in each service's `application.properties`.
+
+### MySQL container
+
+| Variable | Value | Description |
+|----------|-------|-------------|
+| `MYSQL_ROOT_PASSWORD` | `mosca_311` | Root password set on first container start |
+| `MYSQL_DATABASE` | `servicio` | Database created automatically on init |
+| `MYSQL_PASSWORD` | `mosca_311` | Non-root user password (currently mirrors root) |
+
+### Spring Boot services (all)
+
+All five Spring Boot services share the same three datasource variables:
+
+| Variable | Value | Description |
+|----------|-------|-------------|
+| `SPRING_DATASOURCE_URL` | `jdbc:mysql://mysql-db:3306/servicio` | JDBC URL using the container hostname `mysql-db` |
+| `SPRING_DATASOURCE_USERNAME` | `root` | MySQL username |
+| `SPRING_DATASOURCE_PASSWORD` | `mosca_311` | MySQL password |
+
+## Spring Boot `application.properties` — per service
+
+Each service ships with a default `application.properties`. The Docker Compose environment variables take precedence at runtime.
+
+<Accordion title="agresiones-service">
+
+```properties
+spring.application.name=agresiones-service
+server.port=8080
+
+spring.devtools.restart.enabled=true
+
+# DB connection — overridden by SPRING_DATASOURCE_* env vars in Docker
+spring.datasource.url=jdbc:mysql://localhost/servicio?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC
+spring.datasource.username=root
+spring.datasource.password=mosca_311
+
+# Driver
+spring.datasource.driver-class-name=com.mysql.cj.jdbc.Driver
+
+# JPA / Hibernate
+spring.jpa.hibernate.ddl-auto=update
+spring.jpa.show-sql=true
+spring.jpa.properties.hibernate.dialect=org.hibernate.dialect.MySQL8Dialect
+
+spring.autoconfigure.exclude=org.springframework.boot.autoconfigure.security.servlet.SecurityAutoConfiguration
+```
+
+</Accordion>
+
+<Accordion title="personas_detectadas">
+
+```properties
+spring.application.name=personas_detectadas
+server.port=8080
+
+spring.devtools.restart.enabled=true
+
+spring.datasource.url=jdbc:mysql://localhost/servicio?useSSL=false&serverTimezone=UTC
+spring.datasource.username=root
+spring.datasource.password=mosca_311
+
+spring.datasource.driver-class-name=com.mysql.cj.jdbc.Driver
+
+spring.jpa.hibernate.ddl-auto=update
+spring.jpa.show-sql=true
+spring.jpa.properties.hibernate.dialect=org.hibernate.dialect.MySQL8Dialect
+
+spring.autoconfigure.exclude=org.springframework.boot.autoconfigure.security.servlet.SecurityAutoConfiguration
+```
+
+</Accordion>
+
+<Accordion title="conteo-zona-service">
+
+```properties
+spring.application.name=conteo-zona-service
+server.port=8080
+
+spring.devtools.restart.enabled=true
+
+# Note: this file points to a legacy free MySQL host.
+# Override with SPRING_DATASOURCE_URL in Docker Compose.
+spring.datasource.url=jdbc:mysql://sql5.freesqldatabase.com/sql5782791?useSSL=false&serverTimezone=UTC
+spring.datasource.username=sql5782791
+spring.datasource.password=rWhInNN5gt
+
+spring.datasource.driver-class-name=com.mysql.cj.jdbc.Driver
+
+spring.jpa.hibernate.ddl-auto=update
+spring.jpa.show-sql=true
+spring.jpa.properties.hibernate.dialect=org.hibernate.dialect.MySQL8Dialect
+
+spring.autoconfigure.exclude=org.springframework.boot.autoconfigure.security.servlet.SecurityAutoConfiguration
+```
+
+</Accordion>
+
+<Accordion title="alerta-congestion-service">
+
+```properties
+spring.application.name=alerta-congestion-service
+server.port=8080
+
+# Note: same legacy host as conteo-zona-service.
+spring.datasource.url=jdbc:mysql://sql5.freesqldatabase.com/sql5782791?useSSL=false&serverTimezone=UTC
+spring.datasource.username=sql5782791
+spring.datasource.password=rWhInNN5gt
+
+spring.datasource.driver-class-name=com.mysql.cj.jdbc.Driver
+
+spring.jpa.hibernate.ddl-auto=update
+spring.jpa.show-sql=true
+spring.jpa.properties.hibernate.dialect=org.hibernate.dialect.MySQL8Dialect
+
+spring.autoconfigure.exclude=org.springframework.boot.autoconfigure.security.servlet.SecurityAutoConfiguration
+```
+
+</Accordion>
+
+<Accordion title="gestion-usuarios-service">
+
+```properties
+spring.application.name=gestion-usuarios-service
+server.port=8080
+
+spring.devtools.restart.enabled=true
+
+spring.datasource.url=jdbc:mysql://localhost/servicio?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC
+spring.datasource.username=root
+spring.datasource.password=mosca_311
+
+spring.datasource.driver-class-name=com.mysql.cj.jdbc.Driver
+
+spring.jpa.hibernate.ddl-auto=update
+spring.jpa.show-sql=true
+spring.jpa.properties.hibernate.dialect=org.hibernate.dialect.MySQL8Dialect
+
+spring.autoconfigure.exclude=org.springframework.boot.autoconfigure.security.servlet.SecurityAutoConfiguration
+```
+
+</Accordion>
+
+<Accordion title="basura-deteccion-service (MongoDB)">
+
+```properties
+spring.application.name=Trash Segmentation
+
+# MongoDB Atlas — not MySQL
+spring.data.mongodb.uri=mongodb+srv://<user>:<password>@<cluster>.mongodb.net/MongoDB?retryWrites=true&w=majority
+spring.data.mongodb.database=MongoDB
+
+logging.level.org.springframework.data.mongodb.core.MongoTemplate=DEBUG
+logging.level.org.mongodb.driver=DEBUG
+logging.level.root=DEBUG
+```
+
+</Accordion>
+
+## Python script credentials
+
+<Warning>
+The following Python scripts contain **hardcoded credentials** that must be changed before deploying in any shared or production environment. Move these values to environment variables (e.g. via `os.environ`) or a `.env` file loaded with `python-dotenv`.
+</Warning>
+
+### `agresiones.py`
+
+```python
+# Lines 9-14 — change host, user, password, database
+db = mysql.connector.connect(
+    host="2806:2f0:54c1:f424:7254:d2ff:fe3c:6399",  # IPv6 address
+    user="dries",
+    password="mosca_311",
+    database="esia"
+)
+```
+
+### `armas_agresiones.py`
+
+```python
+# Lines 20-34 — two separate DB_CONFIG dicts (weapons and aggressions)
+DB_CONFIG_ARMAS = {
+    'host': 'sql5.freesqldatabase.com',
+    'user': 'sql5809114',
+    'password': 'mFNareUBz5',
+    'database': 'sql5809114',
+    'port': 3306
+}
+# Also contains a hardcoded imgbb API key on line 15:
+# IMGBB_API_KEY = "a5e5364eafbc5ed33d8f616904e2d797"
+```
+
+### `conteo_area.py`
+
+```python
+# Lines 11-16 — conectar_bd()
+db = mysql.connector.connect(
+    host="2806:2f0:54c1:f424:7254:d2ff:fe3c:6399",
+    user="dries",
+    password="...",   # very long password hardcoded here
+    database="esia"
+)
+```
+
+### `weapon_detection_collab.py`
+
+```python
+# Lines 10-16 — DB_CONFIG
+DB_CONFIG = {
+    'host': 'sql5.freesqldatabase.com',
+    'user': 'sql5809114',
+    'password': 'mFNareUBz5',
+    'database': 'sql5809114',
+    'port': 3306
+}
+# Also contains a hardcoded Roboflow API key on line 19:
+# rf = Roboflow(api_key="5b3nLnlY9wMoNfAcQ51R")
+```
+
+To migrate to environment variables:
+
+```python
+import os
+import mysql.connector
+
+db = mysql.connector.connect(
+    host=os.environ["DB_HOST"],
+    user=os.environ["DB_USER"],
+    password=os.environ["DB_PASSWORD"],
+    database=os.environ["DB_NAME"]
+)
+```
+
+## Port reference
+
+| Service | Host port | Internal port | Database |
+|---------|-----------|---------------|----------|
+| `mysql-db` | **3307** | 3306 | — |
+| `gestion-usuarios-service` | **8081** | 8080 | MySQL `servicio` |
+| `alerta-congestion-service` | **8082** | 8080 | MySQL `servicio` |
+| `conteo-zona-service` | **8083** | 8080 | MySQL `servicio` |
+| `personas_detectadas` | **8084** | 8080 | MySQL `servicio` |
+| `agresiones-service` | **8085** | 8080 | MySQL `servicio` |
+| `basura-deteccion-service` | not in Compose | 8080 | MongoDB Atlas |
+| `agresionesArmas` | not in Compose | — | MySQL (external) |
+
+## MySQL database name
+
+All Spring Boot services within the Docker Compose stack connect to the `servicio` database on the `mysql-db` container. The database is created automatically when the MySQL container starts for the first time, using the `MYSQL_DATABASE` environment variable.

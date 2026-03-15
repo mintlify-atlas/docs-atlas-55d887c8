@@ -1,0 +1,42 @@
+---
+title: "Introduction"
+description: "Espacios Seguros IA is an AI-powered public space monitoring system that uses YOLO and DeepSORT to detect risks and anomalies in real time."
+---
+
+## What is Espacios Seguros IA?
+
+Espacios Seguros IA is a computer vision system built to automatically monitor public spaces through security camera feeds. It combines YOLO object detection with DeepSORT multi-object tracking to identify risk situations and anomalies in real time, and persists all detections to a database for downstream alerting and reporting.
+
+The system is designed to detect:
+
+- **Persons** — individual tracking with unique IDs across frames
+- **Aggressions** — physical altercations detected via pose estimation and movement analysis
+- **Weapons** — bladed weapons and firearms classified by a fine-tuned YOLO model
+- **Trash accumulation** — garbage segmentation using a custom-trained YOLOv8 model
+- **Zone counting** — per-area person counts and congestion alerts on a spatial grid
+
+## Architecture
+
+The system is organized in three layers:
+
+1. **Python AI layer** — YOLO detection scripts that read video input, run inference, and write results to MySQL or MongoDB. Scripts can run locally or in Google Colab.
+2. **Spring Boot microservices layer** — seven independent REST services that expose the stored detection data via HTTP APIs. Services share a MySQL database (except the trash service, which uses MongoDB) and run in Docker via a `micro-red` bridge network.
+3. **Web frontend layer** — HTML/JavaScript dashboard panels that consume the microservice APIs to display detection results and alerts.
+
+## Execution modes
+
+Detection scripts support two execution environments:
+
+- **Local** — runs on your own machine with direct video output rendered in real time. Requires Python 3.13.3+, `ultralytics`, and `deep_sort_realtime`. A GPU is recommended for acceptable performance.
+- **Google Colab** — runs in a hosted notebook environment. Output is written to the Colab file system. Uses the larger `yolov8x` model and is suitable when local hardware is insufficient.
+
+## Get started
+
+<CardGroup cols={2}>
+  <Card title="Local quickstart" icon="laptop" href="/quickstart-local">
+    Run detection scripts on your own machine with Python 3.13.3+.
+  </Card>
+  <Card title="Google Colab quickstart" icon="cloud" href="/quickstart-colab">
+    Run detection scripts in a hosted Colab notebook with a free GPU.
+  </Card>
+</CardGroup>

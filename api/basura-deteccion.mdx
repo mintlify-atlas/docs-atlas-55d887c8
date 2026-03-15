@@ -1,0 +1,355 @@
+---
+title: "Basura Deteccion service (trash segmentation)"
+description: "Access trash segmentation detections, per-label totals, proportions, and temporal breakdowns from MongoDB."
+---
+
+The basura-deteccion service stores waste-segmentation events from the YOLO pipeline in a **MongoDB** `detections` collection. This service runs standalone and is **not included** in the shared `docker-compose.yml`.
+
+<Note>
+  This service uses `@CrossOrigin(origins = "http://localhost:5500")`. Requests from other origins will be rejected by the browser's CORS policy unless the service is reconfigured.
+</Note>
+
+---
+
+## Data models
+
+### TrashSegmentationModel
+
+The primary document stored in the `detections` MongoDB collection.
+
+<ResponseField name="_id" type="string">
+  MongoDB ObjectId (serialized as `_id`).
+</ResponseField>
+
+<ResponseField name="id" type="integer">
+  Numeric identifier for the trash label (maps to `etiqueta_id` internally).
+</ResponseField>
+
+<ResponseField name="etiqueta" type="string">
+  Trash category label (e.g. `bolsa`, `botella`, `carton`).
+</ResponseField>
+
+<ResponseField name="conteo" type="integer">
+  Number of instances counted in this record.
+</ResponseField>
+
+<ResponseField name="total" type="integer">
+  Accumulated total count for the label.
+</ResponseField>
+
+<ResponseField name="dia_semana" type="string">
+  Day of the week the detection was recorded.
+</ResponseField>
+
+<ResponseField name="fecha_hora" type="string (ISO 8601 datetime)">
+  Date and time of the detection.
+</ResponseField>
+
+### DTOs
+
+**TotalByEtiqueta** — used by `GET /api/totales`
+
+<ResponseField name="etiqueta" type="string">
+  Trash category label.
+</ResponseField>
+<ResponseField name="total" type="Long">
+  Total detection count for the label.
+</ResponseField>
+
+**ProportionByEtiqueta** — used by `GET /api/proporciones`
+
+<ResponseField name="etiqueta" type="string">
+  Trash category label.
+</ResponseField>
+<ResponseField name="proporcion" type="double">
+  Proportion of this label relative to all detections (0.0 – 1.0).
+</ResponseField>
+
+**ConteoByDate** — used by `GET /api/por-fecha`
+
+<ResponseField name="fecha" type="string">
+  Date string (format depends on MongoDB aggregation).
+</ResponseField>
+<ResponseField name="conteo" type="integer">
+  Total detection count for the date.
+</ResponseField>
+
+**ConteoByDiaSemana** — used by `GET /api/por-dia-semana`
+
+<ResponseField name="dia" type="string">
+  Day-of-week name.
+</ResponseField>
+<ResponseField name="conteo" type="integer">
+  Total detection count for that weekday.
+</ResponseField>
+
+**TotalConteo** — used by `GET /api/conteo/entre-semana` and `GET /api/conteo/fin-semana`
+
+<ResponseField name="conteo" type="integer">
+  Aggregated total count.
+</ResponseField>
+
+**ConteoByDiaPerEtiqueta** — used by `GET /api/conteo/desecho-dia`
+
+<ResponseField name="etiqueta" type="string">
+  Trash category label.
+</ResponseField>
+<ResponseField name="dia" type="string">
+  Day of the week.
+</ResponseField>
+<ResponseField name="conteo" type="integer">
+  Count of detections for this label on this day.
+</ResponseField>
+
+---
+
+## Endpoints
+
+### Health check
+
+```
+GET /api
+```
+
+Returns the plain string `Ol rait` to confirm the service is running.
+
+```bash
+curl -X GET http://localhost:<port>/api
+```
+
+---
+
+### Count documents in detections collection
+
+```
+GET /api/test-count
+```
+
+Returns the raw document count from the `detections` MongoDB collection as a `long`.
+
+```bash
+curl -X GET http://localhost:<port>/api/test-count
+```
+
+---
+
+### Get database name and collections
+
+```
+GET /api/db-info
+```
+
+Returns a JSON object with the connected database name and a list of collection names.
+
+```bash
+curl -X GET http://localhost:<port>/api/db-info
+```
+
+**Example response:**
+
+```json
+{
+  "database": "basura_db",
+  "collections": ["detections"]
+}
+```
+
+---
+
+### List all MongoDB databases
+
+```
+GET /api/all-dbs
+```
+
+Returns an array of all database names visible to the connected MongoDB client.
+
+```bash
+curl -X GET http://localhost:<port>/api/all-dbs
+```
+
+---
+
+### Ping MongoDB
+
+```
+GET /api/ping
+```
+
+Runs a MongoDB `ping` command and returns the result as a string. Returns an error message if the ping fails.
+
+```bash
+curl -X GET http://localhost:<port>/api/ping
+```
+
+---
+
+### Get all detection records
+
+```
+GET /api/detections
+```
+
+Returns all documents from the `detections` collection as an array of `TrashSegmentationModel`.
+
+```bash
+curl -X GET http://localhost:<port>/api/detections
+```
+
+---
+
+### Get totals per trash label
+
+```
+GET /api/totales
+```
+
+Returns an array of `TotalByEtiqueta` — the cumulative detection count for each trash category.
+
+```bash
+curl -X GET http://localhost:<port>/api/totales
+```
+
+**Example response:**
+
+```json
+[
+  { "etiqueta": "bolsa", "total": 1204 },
+  { "etiqueta": "botella", "total": 876 },
+  { "etiqueta": "carton", "total": 431 }
+]
+```
+
+---
+
+### Get proportions per trash label
+
+```
+GET /api/proporciones
+```
+
+Returns an array of `ProportionByEtiqueta` — the relative share of each label as a decimal between 0 and 1.
+
+```bash
+curl -X GET http://localhost:<port>/api/proporciones
+```
+
+**Example response:**
+
+```json
+[
+  { "etiqueta": "bolsa", "proporcion": 0.4813 },
+  { "etiqueta": "botella", "proporcion": 0.3503 },
+  { "etiqueta": "carton", "proporcion": 0.1724 }
+]
+```
+
+---
+
+### Get detection counts by date
+
+```
+GET /api/por-fecha
+```
+
+Returns an array of `ConteoByDate` — the total number of detections per calendar date.
+
+```bash
+curl -X GET http://localhost:<port>/api/por-fecha
+```
+
+**Example response:**
+
+```json
+[
+  { "fecha": "2024-06-01", "conteo": 312 },
+  { "fecha": "2024-06-02", "conteo": 289 }
+]
+```
+
+---
+
+### Get detection counts by weekday
+
+```
+GET /api/por-dia-semana
+```
+
+Returns an array of `ConteoByDiaSemana` — total detections grouped by day of the week.
+
+```bash
+curl -X GET http://localhost:<port>/api/por-dia-semana
+```
+
+**Example response:**
+
+```json
+[
+  { "dia": "Monday", "conteo": 420 },
+  { "dia": "Tuesday", "conteo": 398 }
+]
+```
+
+---
+
+### Get weekday total count
+
+```
+GET /api/conteo/entre-semana
+```
+
+Returns a `TotalConteo` — the aggregated detection count for Monday through Friday.
+
+```bash
+curl -X GET http://localhost:<port>/api/conteo/entre-semana
+```
+
+**Example response:**
+
+```json
+{ "conteo": 2048 }
+```
+
+---
+
+### Get weekend total count
+
+```
+GET /api/conteo/fin-semana
+```
+
+Returns a `TotalConteo` — the aggregated detection count for Saturday and Sunday.
+
+```bash
+curl -X GET http://localhost:<port>/api/conteo/fin-semana
+```
+
+**Example response:**
+
+```json
+{ "conteo": 763 }
+```
+
+---
+
+### Get waste type counts per day
+
+```
+GET /api/conteo/desecho-dia
+```
+
+Returns an array of `ConteoByDiaPerEtiqueta` — each entry represents the detection count for a specific trash label on a specific day.
+
+```bash
+curl -X GET http://localhost:<port>/api/conteo/desecho-dia
+```
+
+**Example response:**
+
+```json
+[
+  { "etiqueta": "bolsa", "dia": "Monday", "conteo": 98 },
+  { "etiqueta": "botella", "dia": "Monday", "conteo": 74 },
+  { "etiqueta": "bolsa", "dia": "Tuesday", "conteo": 85 }
+]
+```
