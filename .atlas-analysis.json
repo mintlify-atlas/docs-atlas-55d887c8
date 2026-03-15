@@ -1,0 +1,111 @@
+{
+  "projectType": "saas",
+  "projectName": "Espacios Seguros IA",
+  "projectDescription": "An AI-powered public space monitoring system that uses YOLO and DeepSORT to detect persons, aggressions, weapons, and trash accumulation in real time via security cameras.",
+  "theme": "aspen",
+  "primaryColor": "#1A3A5C",
+  "lightColor": "#4A90D9",
+  "darkColor": "#0D2137",
+  "navigation": {
+    "tabs": [
+      {
+        "tab": "Documentation",
+        "groups": [
+          {
+            "group": "Get Started",
+            "pages": [
+              "introduction",
+              "quickstart-local",
+              "quickstart-colab"
+            ]
+          },
+          {
+            "group": "Architecture",
+            "pages": [
+              "architecture/overview",
+              "architecture/microservices",
+              "architecture/ai-models"
+            ]
+          },
+          {
+            "group": "Detection Modules",
+            "pages": [
+              "modules/person-detection",
+              "modules/aggression-detection",
+              "modules/weapon-detection",
+              "modules/trash-detection",
+              "modules/zone-counting"
+            ]
+          },
+          {
+            "group": "Deployment",
+            "pages": [
+              "deployment/docker-compose",
+              "deployment/configuration"
+            ]
+          }
+        ]
+      },
+      {
+        "tab": "API Reference",
+        "groups": [
+          {
+            "group": "Overview",
+            "pages": [
+              "api/overview"
+            ]
+          },
+          {
+            "group": "Services",
+            "pages": [
+              "api/agresiones",
+              "api/armas",
+              "api/conteo-zona",
+              "api/alertas-congestion",
+              "api/personas-detectadas",
+              "api/basura-deteccion",
+              "api/gestion-usuarios"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "keyFeatures": [
+    "Real-time person detection and tracking using YOLOv8 and DeepSORT",
+    "Aggression detection via pose estimation and keypoint analysis",
+    "Weapon detection using a custom-trained YOLO model (Weapon_detection_v2)",
+    "Trash/garbage segmentation and accumulation detection",
+    "Zone-based people counting with congestion alerts",
+    "Microservices architecture with Spring Boot REST APIs",
+    "Web dashboard frontend for monitoring and alerts",
+    "MySQL and MongoDB backends for different detection services",
+    "Docker Compose orchestration for all services",
+    "Supports both local execution and Google Colab cloud execution"
+  ],
+  "publicApiSurface": [
+    "POST /agresiones — Create aggression detection record",
+    "GET /agresiones — List all aggression records",
+    "GET /agresiones/{id} — Get aggression by ID",
+    "GET /agresiones/count — Count total aggressions",
+    "GET /api/armas/alertas — List weapon detection alerts",
+    "GET /conteo/por-fecha?timestamp= — Zone count by exact timestamp",
+    "GET /conteo/por-rango?desde=&hasta= — Zone count by date range",
+    "GET /alertas/get?desde=&hasta= — Congestion alerts by date range",
+    "GET /deteccion/por-dia-semana — Person detections grouped by weekday",
+    "GET /api/detections — All trash detection records",
+    "GET /api/totales — Trash totals by label/type",
+    "GET /api/proporciones — Trash proportions by label",
+    "GET /api/por-fecha — Trash counts by date",
+    "GET /api/por-dia-semana — Trash counts by weekday",
+    "GET /api/conteo/entre-semana — Trash count on weekdays",
+    "GET /api/conteo/fin-semana — Trash count on weekends",
+    "GET /api/conteo/desecho-dia — Trash by waste type per day",
+    "POST /usuarios/registro — Register a new user",
+    "POST /usuarios/login — User login",
+    "GET /usuarios/show — List active users",
+    "PUT /usuarios/{id}/password — Reset user password",
+    "PUT /usuarios/{id}/rol — Update user role",
+    "PUT /usuarios/{id}/status — Update user status"
+  ]
+}
